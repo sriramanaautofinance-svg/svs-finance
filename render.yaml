@@ -1,0 +1,25 @@
+# SVS Finance backend — Render.com service definition
+# Deploy: Render → New → Blueprint → point to this GitHub repo
+# See DEPLOYMENT.md at repo root for full step-by-step.
+
+services:
+  - type: web
+    name: svs-finance-api
+    runtime: python
+    plan: free
+    region: singapore   # or oregon / frankfurt — pick closest to you
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/
+    envVars:
+      - key: MONGO_URL
+        sync: false        # paste MongoDB Atlas connection string in Render dashboard
+      - key: DB_NAME
+        value: svs_finance
+      - key: JWT_SECRET
+        generateValue: true   # Render will generate a strong secret automatically
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "43200"
+      - key: PYTHON_VERSION
+        value: "3.11.9"
