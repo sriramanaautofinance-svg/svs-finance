@@ -1,0 +1,34 @@
+{
+  "summary": "Regression check after Render slim-requirements fix — ALL BACKEND CONTRACTS UNCHANGED. Ran /app/backend/tests/backend_test_v11.py against the live Emergent preview (EXPO_PUBLIC_BACKEND_URL): 28/28 pytest cases PASSED in 5.10s. Explicitly verified every item from the review request: GET /api/ → {'message':'SVS Finance API'} ✓; GET /api/auth/setup-state → {hasOwner:true} ✓; POST /api/auth/login svs/1234 → 200 with access_token (141 chars) and role=owner ✓; GET /api/loans (owner) → 3 seeded loans [Karthik V. 42000/10/monthly, Lakshmi R. 35000/20/weekly, Murugan S. 50000/12/monthly] ✓; GET /api/dashboard → total_lent 127000, collected 98747, outstanding 66153 (exact match to iteration 2) ✓; GET /api/dashboard/charts → months[6] + monthly_collections[6] + overdue_trend[6] + mode_split with Cash/NEFT/GPay ✓; collector 'ravi' can POST /api/payments (200) but POST /api/loans → 403 ✓; GET /api/backup/export (owner) → loans + payments arrays with zero '_id' fields ✓; POST /api/backup/import replace:false is idempotent (n_loans and n_payments unchanged after re-import) ✓. Code review: server.py third-party imports = {fastapi, starlette (bundled with fastapi), pydantic, motor, dotenv, bcrypt, jwt, uvicorn} — every one is covered by requirements-render.txt (fastapi, uvicorn, python-dotenv, motor, pymongo, pydantic, pyjwt, bcrypt). requirements-render.txt is minimal and correct; the explicit pymongo==4.6.3 pin is a safe belt-and-braces companion to motor==3.3.1. requirements.txt is UNTOUCHED (still contains emergentintegrations==0.2.0, pandas, numpy, boto3, jq, python-jose, passlib) → Emergent preview env is unaffected, which is exactly what the fix intended. render.yaml correctly points buildCommand to 'pip install -r requirements-render.txt', rootDir=backend, startCommand uvicorn, healthCheckPath=/api/, and env vars MONGO_URL(sync:false) / DB_NAME / JWT_SECRET(generateValue) / ACCESS_TOKEN_EXPIRE_MINUTES / PYTHON_VERSION are all present. Frontend testing was explicitly skipped per review_request (testing_type: 'backend only').",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test_v11.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "(None) Regression clean. Render deploy can proceed with requirements-render.txt.",
+    "(Optional) render.yaml pins PYTHON_VERSION=3.11.9 — matches the local venv version tested here (3.11.15 series). Motor 3.3.1 + pymongo 4.6.3 combo is compatible."
+  ],
+  "critical_code_review_comments": [
+    "requirements-render.txt: exactly 8 pkgs, each maps to a server.py import — no dead deps, no emergentintegrations (private), no heavy build-fail-prone deps (pandas/numpy/jq).",
+    "requirements.txt: left byte-for-byte unchanged as claimed — Emergent preview env untouched.",
+    "render.yaml: rootDir=backend + buildCommand='pip install -r requirements-render.txt' correctly makes Render use the slim file. healthCheckPath=/api/ matches the actual root route.",
+    "JWT_SECRET uses generateValue:true in render.yaml — good, Render will inject a strong random secret on first deploy; MONGO_URL sync:false correctly forces manual paste of the Atlas string in the Render dashboard."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test_v11.py (added TestRenderSlimRegression class with 6 new regression tests)",
+    "/app/test_reports/pytest/pytest_results.xml (28/28 PASS)",
+    "/app/test_reports/iteration_3.json"
+  ],
+  "success_rate": { "backend": "100% (28/28)", "frontend": "N/A (skipped per request)" },
+  "seed_data_creation": "No new seed data — reused the 3 loans + collector 'ravi' from iteration 2. Test-scoped TEST_c1 and TEST_rbac_pay resources are created and cleaned up within their tests.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Backend fully regression-clean after Render slim-requirements switch. Emergent preview URL is https://mobile-app-hub-1144.preview.emergentagent.com (from frontend/.env EXPO_PUBLIC_BACKEND_URL). Owner svs/1234, collector ravi/ravi123. Seeded dashboard totals: 127000 / 98747 / 66153. If Render deploy is later executed, verify: build finishes without touching emergentintegrations, then hit https://<render-host>/api/ for healthCheckPath — should return {'message':'SVS Finance API'}."
+}

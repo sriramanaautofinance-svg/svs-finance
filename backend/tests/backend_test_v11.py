@@ -214,6 +214,61 @@ class TestLoanMath:
         assert d["per_installment"] == 5166.67
 
 
+# ---------- Render slim-requirements regression tests ----------
+class TestRenderSlimRegression:
+    """Regression checks after switching Render deploy to requirements-render.txt.
+    Backend must be functionally identical to iteration 2 (v1.1)."""
+
+    def test_root_message(self):
+        r = requests.get(f"{API}/")
+        assert r.status_code == 200
+        assert r.json() == {"message": "SVS Finance API"}
+
+    def test_seeded_three_loans_present(self, owner_token):
+        r = requests.get(f"{API}/loans", headers=_h(owner_token))
+        assert r.status_code == 200
+        names = sorted(l["name"] for l in r.json())
+        assert names == ["Karthik V.", "Lakshmi R.", "Murugan S."], names
+
+    def test_dashboard_exact_values(self, owner_token):
+        r = requests.get(f"{API}/dashboard", headers=_h(owner_token))
+        assert r.status_code == 200
+        d = r.json()
+        assert d["total_lent"] == 127000.0
+        assert d["collected"] == 98747.0
+        assert d["outstanding"] == 66153.0
+
+    def test_charts_full_shape(self, owner_token):
+        r = requests.get(f"{API}/dashboard/charts", headers=_h(owner_token))
+        assert r.status_code == 200
+        d = r.json()
+        assert len(d["months"]) == 6
+        assert len(d["monthly_collections"]) == 6
+        assert len(d["overdue_trend"]) == 6
+        assert set(d["mode_split"].keys()) >= {"Cash", "NEFT", "GPay"}
+
+    def test_backup_export_no_underscore_id(self, owner_token):
+        r = requests.get(f"{API}/backup/export", headers=_h(owner_token))
+        assert r.status_code == 200
+        d = r.json()
+        assert isinstance(d["loans"], list) and len(d["loans"]) >= 3
+        assert isinstance(d["payments"], list) and len(d["payments"]) >= 1
+        for item in d["loans"] + d["payments"]:
+            assert "_id" not in item
+
+    def test_backup_import_replace_false_idempotent(self, owner_token):
+        h = _h(owner_token)
+        snap = requests.get(f"{API}/backup/export", headers=h).json()
+        n_loans, n_pays = len(snap["loans"]), len(snap["payments"])
+        r = requests.post(f"{API}/backup/import", json={
+            "loans": snap["loans"], "payments": snap["payments"], "replace": False,
+        }, headers=h)
+        assert r.status_code == 200
+        after = requests.get(f"{API}/backup/export", headers=h).json()
+        assert len(after["loans"]) == n_loans
+        assert len(after["payments"]) == n_pays
+
+
 # ---------- PIN endpoints removed ----------
 class TestPinRemoved:
     def test_pin_get_gone(self):
