@@ -1,0 +1,34 @@
+{
+  "summary": "SVS Finance backend + frontend tested. All 25 backend pytest cases PASSED (PIN CRUD/verify, calc math, dashboard totals, loan CRUD lifecycle, weekly/monthly installment date math, regular/penalty/preclosure payments, cascade delete, contact-today, monthly report). Frontend UI verified end-to-end via mobile viewport (390x844): PIN wrong-pin shows 'Incorrect PIN' + shake, correct PIN 1234 unlocks; Ledger renders exact expected totals (₹1,27,000 lent, ₹98,747 collected, ₹66,153 outstanding), 3 borrowers (Karthik OVERDUE, Lakshmi PAID, Murugan OVERDUE); filter chips All/Due/Overdue/Paid correctly filter; search filters by name; New entry FAB opens Add-Loan modal with live calculation preview; Record Payment FAB opens modal with borrower picker/mode/type; Borrower detail shows Karthik with correct installment schedule (Feb/Mar PAID, Apr+ OVERDUE), Call/Edit/Payment/Delete buttons + share icon; Contact tab lists overdue borrowers with Call action; Reports tab shows Monthly Report with Collected/Expected/Penalty + Still Due list + Share PDF; Settings tab exposes Lock now + Change passcode. No deprecated expo-av/barcode-scanner/background-fetch packages found.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Web preview (all screens)", "issues": ["Custom fonts (Inter-*, TiroTamil-*) fail to decode on Expo web preview → 'OTS parsing error: invalid sfntVersion'. Rendering falls back to system fonts but the intended ledger/Tiro-Tamil display aesthetic is not visible on web. Native Expo Go / real device builds should still load the .ttf files correctly, so this is a web-preview-only issue but worth noting."]}
+    ],
+    "react_native_issues": [
+      {"component": "pointerEvents prop (unknown component, seen after wrong-PIN shake)", "issue": "Console warning: 'props.pointerEvents is deprecated. Use style.pointerEvents.' This comes from RN 0.74+. Likely inside a third-party lib (react-native-reanimated or safe-area-context) or a local component using pointerEvents={...} instead of style={{pointerEvents:'...'}}. Non-blocking but should be tracked."}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/backend_test.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "(Minor) Investigate/patch the deprecated pointerEvents prop warning. If it originates from a bundled dep, no action needed; if from local code, move to style.pointerEvents.",
+    "(Optional) Web-preview font decoding fails (OTS parsing). Consider serving fonts via expo-font's proper asset pipeline for web (Constants extra assets) or accept that web preview will use fallback fonts. Native builds unaffected.",
+    "(None) No functional bugs found - main agent may proceed."
+  ],
+  "critical_code_review_comments": [
+    "server.py cleanly excludes MongoDB _id via loan_out()/payment_out() and projection {'_id':0} - good.",
+    "All URLs come from env (EXPO_PUBLIC_BACKEND_URL, MONGO_URL). No hardcoded values.",
+    "All interactive elements have testID (pin-key-*, filter-*, ledger-search, new-entry-fab, record-payment-fab, loan-row-*) - excellent test coverage hooks.",
+    "Cascade delete of payments on loan delete verified.",
+    "Payment penalty correctly does NOT touch loan.paid/balance (verified in test).",
+    "Reverse of preclosure payment restores balance (verified)."
+  ],
+  "updated_files": ["/app/backend/tests/backend_test.py", "/app/test_reports/pytest/pytest_results.xml", "/app/test_reports/iteration_1.json"],
+  "success_rate": {"backend": "100% (25/25)", "frontend": "100% of tested flows"},
+  "seed_data_creation": "Tests create TEST_ prefixed loans (TEST_Anand, TEST_Weekly) and clean them up in the same run via DELETE. PIN is toggled to 5678 then restored to 1234 within TestPin.test_pin_set_valid_then_restore.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "PIN is 1234. If a future test overwrites the PIN and forgets to restore, reset via `curl -X POST http://localhost:8001/api/pin -H 'Content-Type: application/json' -d '{\"pin\":\"1234\"}'`. Web preview font decode warnings are known and non-blocking. Use mobile viewport 390x844."
+}

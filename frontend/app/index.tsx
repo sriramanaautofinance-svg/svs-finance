@@ -1,30 +1,34 @@
-import { Text, View, StyleSheet, Image } from "react-native";
-
-const EXPO_PUBLIC_BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
+import { useEffect } from "react";
+import { View, ActivityIndicator } from "react-native";
+import { useRouter } from "expo-router";
+import { storage } from "@/src/utils/storage";
+import { api } from "@/src/api";
+import { C } from "@/src/theme";
 
 export default function Index() {
-  console.log(EXPO_PUBLIC_BACKEND_URL, "EXPO_PUBLIC_BACKEND_URL");
+  const router = useRouter();
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const state = await api.getPinState();
+        const stored = await storage.secureGet("svs_pin_verified", "");
+        if (!state.isSet) {
+          router.replace({ pathname: "/pin", params: { mode: "setup" } });
+        } else if (stored === "1") {
+          router.replace("/(tabs)");
+        } else {
+          router.replace({ pathname: "/pin", params: { mode: "verify" } });
+        }
+      } catch (_e) {
+        router.replace({ pathname: "/pin", params: { mode: "setup" } });
+      }
+    })();
+  }, [router]);
 
   return (
-    <View style={styles.container}>
-      <Image
-        source={require("../assets/images/app-image.png")}
-        style={styles.image}
-      />
+    <View style={{ flex: 1, backgroundColor: C.paper, alignItems: "center", justifyContent: "center" }}>
+      <ActivityIndicator color={C.green} />
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#0c0c0c",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  image: {
-    width: "100%",
-    height: "100%",
-    resizeMode: "contain",
-  },
-});
