@@ -1,0 +1,170 @@
+{
+  "app_name": "SVS Finance \u2013 Lending Tracker",
+  "personality": "3 Editorial Mobile LIGHT",
+  "personality_one_liner": "A digital reflection of a classic Indian small-finance ledger, grounded in aged paper, brass, and dark ink.",
+  "color": {
+    "surface": "#FBF7EE",
+    "onSurface": "#1C1B19",
+    "surfaceSecondary": "#F3EEE1",
+    "onSurfaceSecondary": "#1C1B19",
+    "surfaceTertiary": "#E9E4D4",
+    "onSurfaceTertiary": "#1C1B19",
+    "surfaceInverse": "#1C1B19",
+    "onSurfaceInverse": "#FBF7EE",
+    "brand": "#0F3D2E",
+    "brandPrimary": "#0F3D2E",
+    "onBrandPrimary": "#FBF7EE",
+    "brandSecondary": "#B8862C",
+    "onBrandSecondary": "#FBF7EE",
+    "brandTertiary": "#F3EEE1",
+    "onBrandTertiary": "#0F3D2E",
+    "success": "#3F6B4F",
+    "onSuccess": "#FFFFFF",
+    "warning": "#B8862C",
+    "onWarning": "#FFFFFF",
+    "error": "#A23B2E",
+    "onError": "#FFFFFF",
+    "info": "#1C1B19",
+    "onInfo": "#FBF7EE",
+    "border": "#D8CFB9",
+    "borderStrong": "#B8862C",
+    "divider": "#D8CFB9"
+  },
+  "typography": {
+    "displayFontFamily": "Tiro Tamil",
+    "textFontFamily": "Inter",
+    "scale": {
+      "sm": 12,
+      "base": 14,
+      "lg": 16,
+      "xl": 20,
+      "2xl": 24
+    }
+  },
+  "spacing": {
+    "rule": "Generous vertical breathing room for reading, but tight tabular alignment for numbers and financial data. Use spacing to group logic, not heavy borders.",
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 24,
+    "2xl": 32,
+    "3xl": 48
+  },
+  "radius_tokens": {
+    "sm": 0,
+    "md": 4,
+    "lg": 8,
+    "pill": 999
+  },
+  "shadow_tier": "0",
+  "navigation": "bottom_tabs",
+  "icon_set": "Phosphor",
+  "glassmorphism": {
+    "enabled": "false",
+    "do's": [],
+    "dont's": [
+      "No glassmorphism, no blurs. It breaks the tactile, matte paper ledger aesthetic."
+    ]
+  },
+  "platform_libraries": {
+    "glass": {
+      "ios": "none",
+      "android": "none",
+      "low_end_android_fallback": "solid surfaceSecondary"
+    },
+    "image": "expo-image",
+    "blur": "none",
+    "bottom_sheet": "@gorhom/bottom-sheet",
+    "animation": "react-native-reanimated",
+    "gesture": "react-native-gesture-handler"
+  },
+  "screens": [
+    {
+      "name": "PIN Lock",
+      "purpose": "A simple 4-digit PIN lock shown on app open for security.",
+      "states": {
+        "loading": "Spinner in the center of the paper screen.",
+        "empty": "N/A",
+        "error": "Shake animation and red 'Incorrect PIN' text."
+      },
+      "layout": "Center aligned. Circular SR brass emblem at the top. 'Enter Passcode' in Tiro Tamil. 4 circular input indicators. Custom dialpad using Inter numerals."
+    },
+    {
+      "name": "Ledger Dashboard (Home)",
+      "purpose": "Main tracking interface showing high-level ledger totals and the list of all borrowers.",
+      "states": {
+        "loading": "Skeleton rows resembling ruled ledger lines.",
+        "empty": "Illustration/Icon of an empty ledger book, text 'No loans registered yet', and a primary button 'Add First Loan'.",
+        "error": "Error fetching ledger data with a retry button."
+      },
+      "layout": "Sticky Header at the top using `surfaceSecondary` with a torn-paper edge SVG at the bottom boundary. Inside the header: SR emblem, Ledger totals (Lent, Collected, Outstanding, Overdue) in a clean 2x2 or 1x4 horizontal scroll layout with tabular numbers. Below header: Horizontal scrolling filter chips (All, Due, Overdue, Paid). Below chips: Scrollable list of borrowers. Each card is flat, separated by 1pt `divider`. The 'Add Entry' button floats sticky at the bottom right (FAB) or as a sticky full-width button."
+    },
+    {
+      "name": "Contact Today",
+      "purpose": "A focused list of borrowers whose installments are due today, enabling quick calls or reminders.",
+      "states": {
+        "loading": "Skeleton text lines.",
+        "empty": "'No collections scheduled for today.' with a calm sage-colored checkmark icon.",
+        "error": "Failed to load schedule, tap to retry."
+      },
+      "layout": "Simple list layout. Each row features the borrower's name, amount due, and two prominent icon buttons: 'Call' and 'Share Reminder'. The rows should look like physical slips or indexed entries."
+    },
+    {
+      "name": "Reports",
+      "purpose": "Monthly view of collections and payment history.",
+      "states": {
+        "loading": "Skeleton table rows.",
+        "empty": "No collections recorded for this month.",
+        "error": "Failed to load reports."
+      },
+      "layout": "Month picker at the top. Below: A tabular breakdown of collections (Date, Borrower, Amount, Mode). A summary block at the top showing total collected this month vs total expected."
+    },
+    {
+      "name": "Borrower Detail Sheet",
+      "purpose": "Detailed view of a single borrower, their loan, and full installment schedule.",
+      "states": {
+        "loading": "Skeleton block loading.",
+        "empty": "N/A",
+        "error": "Failed to load borrower details."
+      },
+      "layout": "Header with Borrower Name, Phone, and Status (rotated rubber-stamp badge). A summary block for Principal, Interest, and Total Payable. A clear tabular schedule listing each installment date, amount, and status (Paid/Due). Actions: Tap to call, Share as PDF. Should look highly printable."
+    },
+    {
+      "name": "Add / Edit Loan (Bottom Sheet)",
+      "purpose": "Form to register a new vehicle/loan entry.",
+      "states": {
+        "loading": "N/A",
+        "empty": "N/A",
+        "error": "Form validation errors displayed below inputs in 'rose'."
+      },
+      "layout": "Bottom sheet layout. Inputs for borrower name, vehicle/purpose, phone, loan date, principal amount, interest %, installment type (weekly/monthly), count. A live preview block pinned above the keyboard or at the bottom showing: Total Interest, Total Payable, Per Installment Amount."
+    },
+    {
+      "name": "Record Payment (Bottom Sheet)",
+      "purpose": "Form to record a payment received from a borrower.",
+      "states": {
+        "loading": "N/A",
+        "empty": "N/A",
+        "error": "Validation errors for amount or date."
+      },
+      "layout": "Bottom sheet layout. Select borrower (if not pre-selected). Inputs: Amount, Date, Mode (Cash/NEFT/GPay), Type (Regular/Penalty/Pre-closure), and an optional Note. Sticky submit button at the bottom."
+    }
+  ],
+  "images": {
+    "aged_paper_texture": {
+      "url": "https://images.unsplash.com/photo-1629968417850-3505f5180761?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1ODh8MHwxfHNlYXJjaHwxfHxhZ2VkJTIwcGFwZXIlMjB0ZXh0dXJlJTIwc2VhbWxlc3N8ZW58MHx8fHwxNzgyNTkzMzEyfDA&ixlib=rb-4.1.0&q=85",
+      "alt": "Aged, off-white seamless paper texture"
+    }
+  },
+  "instructions_to_main_agent": [
+    "Aesthetic Core: Stick strictly to the paper/ink/brass color palette. Do NOT use any blues, purples, or generic modern SaaS shadows. The app must feel tactile, matte, and like a physical Indian accounting ledger.",
+    "Typography constraints: Use 'Tiro Tamil' for large headers, wordmarks, the SR emblem, and major totals. Use 'Inter' for all UI labels, inputs, and list rows.",
+    "Number Formatting: Enforce Indian Numbering System (e.g., ₹1,27,000). Always apply `<Text style={{ fontVariant: ['tabular-nums'] }}>` to currency values and dates so they align perfectly in a column.",
+    "Visual Motifs to Implement: 1. Torn-paper edge: implement this using a jagged SVG Path at the bottom of the sticky header on the Ledger screen. 2. Circular 'SR' emblem: Create a circular View with a thin `borderStrong` border, `surface` background, and 'SR' centered in Tiro Tamil. 3. Rotated Status Badges: Use a `View` with `transform: [{ rotate: '-15deg' }]`, a bold border, and uppercase text (e.g., 'OVERDUE' in rose, 'PAID' in sage) to simulate a rubber stamp.",
+    "Forms & Bottom Sheets: Use `@gorhom/bottom-sheet` for Add Loan and Record Payment. Ensure inputs look like physical form fields (e.g., bottom border only, or subtle background tint, no heavy rounded boxes).",
+    "No Blur/Glass: Since this is an editorial/tactile ledger, disable all glassmorphism effects. Use solid colors (`surfaceSecondary` or `surface`) for headers and bottom tabs.",
+    "PDF Generation: Use `expo-print` or similar to generate and share the PDF formats requested (Borrower Sheet, Call Sheet, Monthly Report). The PDF layout should mimic the physical ledger.",
+    "Haptics: Wire subtle `expo-haptics` to the Custom Dialpad for the PIN, Filter Chips selection, and Submit/Save actions."
+  ]
+}
