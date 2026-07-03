@@ -1,9 +1,11 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Query
+from fastapi import FastAPI, APIRouter, HTTPException, Query, Depends, Header
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
+import bcrypt
+import jwt
 from pathlib import Path
 from pydantic import BaseModel, Field
 from typing import List, Optional, Literal
@@ -14,23 +16,83 @@ from calendar import monthrange
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
-# MongoDB connection
 mongo_url = os.environ["MONGO_URL"]
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ["DB_NAME"]]
+
+JWT_SECRET = os.environ["JWT_SECRET"]
+JWT_ALG = "HS256"
+JWT_EXP_MINUTES = int(os.environ.get("ACCESS_TOKEN_EXPIRE_MINUTES", 43200))
 
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
 
+# ---------- Auth helpers ----------
+def hash_password(pw: str) -> str:
+    return bcrypt.hashpw(pw.encode(), bcrypt.gensalt()).decode()
+
+
+def verify_password(pw: str, hashed: str) -> bool:
+    try:
+        return bcrypt.checkpw(pw.encode(), hashed.encode())
+    except Exception:
+        return False
+
+
+def create_token(username: str, role: str) -> str:
+    payload = {
+        "sub": username,
+        "role": role,
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=JWT_EXP_MINUTES),
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALG)
+
+
+async def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Missing bearer token")
+    token = authorization.split(" ", 1)[1]
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALG])
+    except jwt.PyJWTError:
+        raise HTTPException(401, "Invalid or expired token")
+    user = await db.users.find_one({"username": payload.get("sub")}, {"_id": 0, "password": 0})
+    if not user:
+        raise HTTPException(401, "User not found")
+    return user
+
+
+def require_owner(user: dict = Depends(get_current_user)) -> dict:
+    if user.get("role") != "owner":
+        raise HTTPException(403, "Owner privileges required")
+    return user
+
+
 # ---------- Models ----------
+class UserCreate(BaseModel):
+    username: str
+    password: str
+
+
+class UserOut(BaseModel):
+    id: str
+    username: str
+    role: str
+
+
+class LoginIn(BaseModel):
+    username: str
+    password: str
+
+
 class LoanIn(BaseModel):
     name: str
     purpose: Optional[str] = ""
     phone: Optional[str] = ""
-    loandate: str  # YYYY-MM-DD
+    loandate: str
     principal: float
-    interest: float  # % per installment
+    interest: float
     insttype: Literal["monthly", "weekly"] = "monthly"
     instcount: int = 12
     status: Literal["due", "overdue", "paid"] = "due"
@@ -46,7 +108,7 @@ class Loan(LoanIn):
 class PaymentIn(BaseModel):
     entryId: str
     amount: float
-    date: str  # YYYY-MM-DD
+    date: str
     mode: Literal["Cash", "NEFT", "GPay"] = "Cash"
     type: Literal["regular", "penalty", "preclosure"] = "regular"
     note: Optional[str] = ""
@@ -57,14 +119,17 @@ class Payment(PaymentIn):
     name: str = ""
     purpose: str = ""
     instLabel: str = ""
+    recorded_by: str = ""
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
-class PinSet(BaseModel):
-    pin: str
+class ImportPayload(BaseModel):
+    loans: List[dict] = []
+    payments: List[dict] = []
+    replace: bool = False
 
 
-# ---------- Helpers ----------
+# ---------- Loan math ----------
 def total_interest(loan: dict) -> float:
     return round(float(loan["principal"]) * (float(loan["interest"]) / 100.0) * int(loan["instcount"]), 2)
 
@@ -141,40 +206,97 @@ def payment_out(p: dict) -> dict:
     return p
 
 
-# ---------- Routes ----------
+# ---------- Root ----------
 @api_router.get("/")
 async def root():
     return {"message": "SVS Finance API"}
 
 
-# PIN
-@api_router.get("/pin")
-async def get_pin_state():
-    doc = await db.settings.find_one({"key": "pin"})
-    return {"isSet": bool(doc)}
+# ---------- Auth ----------
+@api_router.get("/auth/setup-state")
+async def setup_state():
+    owner_count = await db.users.count_documents({"role": "owner"})
+    return {"hasOwner": owner_count > 0}
 
 
-@api_router.post("/pin")
-async def set_pin(body: PinSet):
-    if not body.pin.isdigit() or not (4 <= len(body.pin) <= 6):
-        raise HTTPException(400, "PIN must be 4-6 digits")
-    await db.settings.update_one(
-        {"key": "pin"}, {"$set": {"key": "pin", "pin": body.pin}}, upsert=True
-    )
+@api_router.post("/auth/setup-owner")
+async def setup_owner(body: UserCreate):
+    if await db.users.count_documents({"role": "owner"}) > 0:
+        raise HTTPException(400, "Owner already exists")
+    if len(body.password) < 4:
+        raise HTTPException(400, "Password must be at least 4 characters")
+    uname = body.username.strip().lower()
+    if not uname:
+        raise HTTPException(400, "Username required")
+    user = {
+        "id": f"u_{uuid.uuid4().hex[:10]}",
+        "username": uname,
+        "password": hash_password(body.password),
+        "role": "owner",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.users.insert_one(user.copy())
+    token = create_token(uname, "owner")
+    return {"access_token": token, "token_type": "bearer", "username": uname, "role": "owner"}
+
+
+@api_router.post("/auth/login")
+async def login(body: LoginIn):
+    uname = body.username.strip().lower()
+    user = await db.users.find_one({"username": uname})
+    if not user or not verify_password(body.password, user["password"]):
+        raise HTTPException(401, "Invalid username or password")
+    token = create_token(uname, user["role"])
+    return {"access_token": token, "token_type": "bearer", "username": uname, "role": user["role"]}
+
+
+@api_router.get("/auth/me")
+async def me(user: dict = Depends(get_current_user)):
+    return {"username": user["username"], "role": user["role"], "id": user["id"]}
+
+
+@api_router.get("/auth/users")
+async def list_users(user: dict = Depends(require_owner)):
+    users = []
+    async for u in db.users.find({}, {"_id": 0, "password": 0}):
+        users.append(u)
+    return users
+
+
+@api_router.post("/auth/users")
+async def create_user(body: UserCreate, user: dict = Depends(require_owner)):
+    uname = body.username.strip().lower()
+    if not uname:
+        raise HTTPException(400, "Username required")
+    if await db.users.find_one({"username": uname}):
+        raise HTTPException(400, "Username already taken")
+    if len(body.password) < 4:
+        raise HTTPException(400, "Password must be at least 4 characters")
+    doc = {
+        "id": f"u_{uuid.uuid4().hex[:10]}",
+        "username": uname,
+        "password": hash_password(body.password),
+        "role": "collector",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.users.insert_one(doc.copy())
+    return {"id": doc["id"], "username": uname, "role": "collector"}
+
+
+@api_router.delete("/auth/users/{user_id}")
+async def delete_user(user_id: str, user: dict = Depends(require_owner)):
+    target = await db.users.find_one({"id": user_id})
+    if not target:
+        raise HTTPException(404, "User not found")
+    if target["role"] == "owner":
+        raise HTTPException(400, "Cannot delete owner")
+    await db.users.delete_one({"id": user_id})
     return {"ok": True}
 
 
-@api_router.post("/pin/verify")
-async def verify_pin(body: PinSet):
-    doc = await db.settings.find_one({"key": "pin"})
-    if not doc:
-        raise HTTPException(400, "PIN not set")
-    return {"ok": doc.get("pin") == body.pin}
-
-
-# Loans
+# ---------- Loans ----------
 @api_router.get("/loans")
-async def list_loans(status: Optional[str] = None, q: Optional[str] = None):
+async def list_loans(status: Optional[str] = None, q: Optional[str] = None, user: dict = Depends(get_current_user)):
     cursor = db.loans.find({}, {"_id": 0}).sort("created_at", -1)
     out = []
     async for loan in cursor:
@@ -190,7 +312,7 @@ async def list_loans(status: Optional[str] = None, q: Optional[str] = None):
 
 
 @api_router.get("/loans/{loan_id}")
-async def get_loan(loan_id: str):
+async def get_loan(loan_id: str, user: dict = Depends(get_current_user)):
     loan = await db.loans.find_one({"id": loan_id}, {"_id": 0})
     if not loan:
         raise HTTPException(404, "Loan not found")
@@ -198,7 +320,7 @@ async def get_loan(loan_id: str):
 
 
 @api_router.post("/loans")
-async def create_loan(body: LoanIn):
+async def create_loan(body: LoanIn, user: dict = Depends(require_owner)):
     loan = Loan(**body.dict()).dict()
     loan = recalc_status(loan)
     await db.loans.insert_one(loan.copy())
@@ -206,7 +328,7 @@ async def create_loan(body: LoanIn):
 
 
 @api_router.put("/loans/{loan_id}")
-async def update_loan(loan_id: str, body: LoanIn):
+async def update_loan(loan_id: str, body: LoanIn, user: dict = Depends(require_owner)):
     existing = await db.loans.find_one({"id": loan_id}, {"_id": 0})
     if not existing:
         raise HTTPException(404, "Loan not found")
@@ -217,29 +339,50 @@ async def update_loan(loan_id: str, body: LoanIn):
 
 
 @api_router.delete("/loans/{loan_id}")
-async def delete_loan(loan_id: str):
+async def delete_loan(loan_id: str, user: dict = Depends(require_owner)):
     await db.loans.delete_one({"id": loan_id})
     await db.payments.delete_many({"entryId": loan_id})
     return {"ok": True}
 
 
-# Payments
+@api_router.get("/loans/{loan_id}/installments")
+async def installments(loan_id: str, user: dict = Depends(get_current_user)):
+    loan = await db.loans.find_one({"id": loan_id}, {"_id": 0})
+    if not loan:
+        raise HTTPException(404, "Loan not found")
+    per = per_installment(loan)
+    inst_paid = int(loan.get("instpaid", 0))
+    items = []
+    today = date.today()
+    for n in range(1, int(loan["instcount"]) + 1):
+        due = installment_due_date(loan, n)
+        if n <= inst_paid:
+            st = "paid"
+        elif due < today:
+            st = "overdue"
+        else:
+            st = "due"
+        items.append({"n": n, "due_date": due.isoformat(), "amount": per, "status": st})
+    return {"loan": loan_out(loan), "items": items}
+
+
+# ---------- Payments ----------
 @api_router.get("/payments")
-async def list_payments(loan_id: Optional[str] = None):
+async def list_payments(loan_id: Optional[str] = None, user: dict = Depends(get_current_user)):
     query = {"entryId": loan_id} if loan_id else {}
     cursor = db.payments.find(query, {"_id": 0}).sort("date", -1)
     return [payment_out(p) async for p in cursor]
 
 
 @api_router.post("/payments")
-async def create_payment(body: PaymentIn):
+async def create_payment(body: PaymentIn, user: dict = Depends(get_current_user)):
     loan = await db.loans.find_one({"id": body.entryId}, {"_id": 0})
     if not loan:
         raise HTTPException(404, "Loan not found")
-
     p = Payment(**body.dict())
     p.name = loan.get("name", "")
     p.purpose = loan.get("purpose", "")
+    p.recorded_by = user["username"]
 
     if body.type == "regular":
         prev_paid = float(loan.get("paid", 0))
@@ -258,7 +401,7 @@ async def create_payment(body: PaymentIn):
     elif body.type == "preclosure":
         loan["paid"] = total_payable(loan)
         p.instLabel = "Pre-closure"
-    else:  # penalty
+    else:
         p.instLabel = "Penalty"
 
     loan = recalc_status(loan)
@@ -268,26 +411,23 @@ async def create_payment(body: PaymentIn):
 
 
 @api_router.delete("/payments/{payment_id}")
-async def delete_payment(payment_id: str):
+async def delete_payment(payment_id: str, user: dict = Depends(require_owner)):
     p = await db.payments.find_one({"id": payment_id}, {"_id": 0})
     if not p:
         raise HTTPException(404, "Payment not found")
     if p["type"] in ("regular", "preclosure"):
         loan = await db.loans.find_one({"id": p["entryId"]}, {"_id": 0})
         if loan:
-            if p["type"] == "preclosure":
-                loan["paid"] = max(0.0, float(loan.get("paid", 0)) - float(p["amount"]))
-            else:
-                loan["paid"] = max(0.0, float(loan.get("paid", 0)) - float(p["amount"]))
+            loan["paid"] = max(0.0, float(loan.get("paid", 0)) - float(p["amount"]))
             loan = recalc_status(loan)
             await db.loans.update_one({"id": loan["id"]}, {"$set": loan})
     await db.payments.delete_one({"id": payment_id})
     return {"ok": True}
 
 
-# Dashboard summary
+# ---------- Dashboard / Reports (owner only) ----------
 @api_router.get("/dashboard")
-async def dashboard():
+async def dashboard(user: dict = Depends(require_owner)):
     loans = [loan_out(x) async for x in db.loans.find({}, {"_id": 0})]
     total_lent = sum(x["principal"] for x in loans)
     collected = sum(x["paid"] for x in loans)
@@ -308,57 +448,76 @@ async def dashboard():
     }
 
 
-# Contact today
+@api_router.get("/dashboard/charts")
+async def dashboard_charts(user: dict = Depends(require_owner)):
+    """Trend data for the last 6 months: collections per month + mode breakdown."""
+    today = date.today()
+    months: List[str] = []
+    for i in range(5, -1, -1):
+        y = today.year + ((today.month - 1 - i) // 12)
+        m = ((today.month - 1 - i) % 12) + 1
+        months.append(f"{y}-{str(m).zfill(2)}")
+
+    payments = []
+    async for p in db.payments.find({}, {"_id": 0}):
+        payments.append(p)
+
+    monthly = {m: 0.0 for m in months}
+    mode_split = {"Cash": 0.0, "NEFT": 0.0, "GPay": 0.0}
+    for p in payments:
+        if p["type"] not in ("regular", "preclosure"):
+            continue
+        m = p["date"][:7]
+        if m in monthly:
+            monthly[m] += float(p["amount"])
+        mode_split[p.get("mode", "Cash")] = mode_split.get(p.get("mode", "Cash"), 0.0) + float(p["amount"])
+
+    loans = [loan_out(x) async for x in db.loans.find({}, {"_id": 0})]
+    overdue_trend = {m: 0.0 for m in months}
+    for m in months:
+        y, mo = int(m[:4]), int(m[5:])
+        last = date(y, mo, monthrange(y, mo)[1])
+        for loan in loans:
+            for n in range(1, int(loan["instcount"]) + 1):
+                due = installment_due_date(loan, n)
+                if due > last:
+                    continue
+                if n <= int(loan.get("instpaid", 0)):
+                    continue
+                overdue_trend[m] += per_installment(loan)
+
+    return {
+        "months": months,
+        "monthly_collections": [round(monthly[m], 2) for m in months],
+        "overdue_trend": [round(overdue_trend[m], 2) for m in months],
+        "mode_split": {k: round(v, 2) for k, v in mode_split.items()},
+    }
+
+
 @api_router.get("/contact-today")
-async def contact_today(date_: Optional[str] = Query(None, alias="date")):
+async def contact_today(date_: Optional[str] = Query(None, alias="date"), user: dict = Depends(get_current_user)):
     target = datetime.strptime(date_, "%Y-%m-%d").date() if date_ else date.today()
     out = []
     async for loan in db.loans.find({}, {"_id": 0}):
         item = loan_out(loan)
         if item["effective_status"] == "paid":
             continue
-        # Find upcoming or due installments due <= target
         for n in range(int(loan["instpaid"]) + 1, int(loan["instcount"]) + 1):
             due = installment_due_date(loan, n)
             if due <= target:
-                out.append(
-                    {
-                        "loan": item,
-                        "installment_no": n,
-                        "due_date": due.isoformat(),
-                        "amount": item["per_installment"],
-                        "days_overdue": (target - due).days,
-                    }
-                )
-                break  # only earliest per borrower
+                out.append({
+                    "loan": item,
+                    "installment_no": n,
+                    "due_date": due.isoformat(),
+                    "amount": item["per_installment"],
+                    "days_overdue": (target - due).days,
+                })
+                break
     return {"date": target.isoformat(), "items": out}
 
 
-# Installments schedule for a loan
-@api_router.get("/loans/{loan_id}/installments")
-async def installments(loan_id: str):
-    loan = await db.loans.find_one({"id": loan_id}, {"_id": 0})
-    if not loan:
-        raise HTTPException(404, "Loan not found")
-    per = per_installment(loan)
-    inst_paid = int(loan.get("instpaid", 0))
-    items = []
-    today = date.today()
-    for n in range(1, int(loan["instcount"]) + 1):
-        due = installment_due_date(loan, n)
-        if n <= inst_paid:
-            st = "paid"
-        elif due < today:
-            st = "overdue"
-        else:
-            st = "due"
-        items.append({"n": n, "due_date": due.isoformat(), "amount": per, "status": st})
-    return {"loan": loan_out(loan), "items": items}
-
-
-# Monthly report
 @api_router.get("/report")
-async def monthly_report(month: str = Query(..., description="YYYY-MM")):
+async def monthly_report(month: str = Query(...), user: dict = Depends(require_owner)):
     y, m = [int(x) for x in month.split("-")]
     start = date(y, m, 1)
     end_day = monthrange(y, m)[1]
@@ -373,7 +532,6 @@ async def monthly_report(month: str = Query(..., description="YYYY-MM")):
     total_collected = sum(p["amount"] for p in payments if p["type"] in ("regular", "preclosure"))
     total_penalty = sum(p["amount"] for p in payments if p["type"] == "penalty")
 
-    # Expected this month = sum of per-installment where due date falls in this month
     expected = 0.0
     who_paid = set()
     who_due = []
@@ -399,9 +557,8 @@ async def monthly_report(month: str = Query(..., description="YYYY-MM")):
     }
 
 
-# Interest / installment preview (for form)
 @api_router.post("/calc")
-async def calc(body: dict):
+async def calc(body: dict, user: dict = Depends(get_current_user)):
     try:
         loan = {
             "principal": float(body.get("principal", 0)),
@@ -415,6 +572,51 @@ async def calc(body: dict):
         "total_payable": total_payable(loan),
         "per_installment": per_installment(loan),
     }
+
+
+# ---------- Backup / Restore (owner only) ----------
+@api_router.get("/backup/export")
+async def backup_export(user: dict = Depends(require_owner)):
+    loans = [dict(x, **{"_id": None}) async for x in db.loans.find({}, {"_id": 0})]
+    payments = [dict(x, **{"_id": None}) async for x in db.payments.find({}, {"_id": 0})]
+    for r in loans + payments:
+        r.pop("_id", None)
+    return {
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "loans": loans,
+        "payments": payments,
+    }
+
+
+@api_router.post("/backup/import")
+async def backup_import(body: ImportPayload, user: dict = Depends(require_owner)):
+    if body.replace:
+        await db.loans.delete_many({})
+        await db.payments.delete_many({})
+    inserted_loans = 0
+    inserted_payments = 0
+    for lo in body.loans:
+        lo = dict(lo)
+        lo.pop("_id", None)
+        if not lo.get("id"):
+            lo["id"] = f"e_{uuid.uuid4().hex[:10]}"
+        try:
+            lo = recalc_status(lo)
+            await db.loans.update_one({"id": lo["id"]}, {"$set": lo}, upsert=True)
+            inserted_loans += 1
+        except Exception:
+            pass
+    for p in body.payments:
+        p = dict(p)
+        p.pop("_id", None)
+        if not p.get("id"):
+            p["id"] = f"p_{uuid.uuid4().hex[:10]}"
+        try:
+            await db.payments.update_one({"id": p["id"]}, {"$set": p}, upsert=True)
+            inserted_payments += 1
+        except Exception:
+            pass
+    return {"ok": True, "loans": inserted_loans, "payments": inserted_payments}
 
 
 app.include_router(api_router)

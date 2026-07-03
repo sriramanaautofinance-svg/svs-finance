@@ -6,6 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import { api } from "@/src/api";
+import { useAuth } from "@/src/auth-ctx";
 import { C, F, S, inr, formatDate } from "@/src/theme";
 import Emblem from "@/src/components/Emblem";
 import TornEdge from "@/src/components/TornEdge";
@@ -15,6 +16,8 @@ import { buildBorrowerSheetHTML } from "@/src/pdf";
 export default function BorrowerDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const { role } = useAuth();
+  const isOwner = role === "owner";
   const [loan, setLoan] = useState<any>(null);
   const [items, setItems] = useState<any[]>([]);
 
@@ -96,7 +99,7 @@ export default function BorrowerDetail() {
             <Ionicons name="call" size={16} color={C.green} />
             <Text style={styles.actText}>Call</Text>
           </Pressable>
-          <Pressable testID="edit-borrower" onPress={() => router.push({ pathname: "/add-loan", params: { id: loan.id } })} style={styles.actBtn}>
+          <Pressable testID="edit-borrower" onPress={() => router.push({ pathname: "/add-loan", params: { id: loan.id } })} style={[styles.actBtn, !isOwner && { display: "none" }]}>
             <Ionicons name="create-outline" size={16} color={C.green} />
             <Text style={styles.actText}>Edit</Text>
           </Pressable>
@@ -104,7 +107,7 @@ export default function BorrowerDetail() {
             <Ionicons name="cash-outline" size={16} color={C.green} />
             <Text style={styles.actText}>Payment</Text>
           </Pressable>
-          <Pressable testID="delete-borrower" onPress={del} style={styles.actBtn}>
+          <Pressable testID="delete-borrower" onPress={del} style={[styles.actBtn, !isOwner && { display: "none" }]}>
             <Ionicons name="trash-outline" size={16} color={C.rose} />
           </Pressable>
         </View>

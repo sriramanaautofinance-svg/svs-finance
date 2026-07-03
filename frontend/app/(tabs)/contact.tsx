@@ -39,6 +39,18 @@ export default function Contact() {
     Linking.openURL(`tel:${phone}`);
   };
 
+  const whatsappReminder = (item: any) => {
+    const loan = item.loan;
+    if (!loan.phone) return;
+    const cleaned = loan.phone.replace(/[^0-9]/g, "");
+    const msg =
+      `Namaste ${loan.name}, this is a reminder from SVS Finance. ` +
+      `Installment #${item.installment_no}/${loan.instcount} of ` +
+      `Rs.${Math.round(item.amount).toLocaleString("en-IN")} for ${loan.purpose || "your loan"} ` +
+      `is due on ${formatDate(item.due_date)}. Please arrange payment. Thank you.`;
+    Linking.openURL(`https://wa.me/${cleaned}?text=${encodeURIComponent(msg)}`);
+  };
+
   const shareReminder = async (item: any) => {
     try {
       const html = buildReminderSlipHTML(item);
@@ -83,6 +95,14 @@ export default function Contact() {
             style={[styles.iconBtn, !loan.phone && { opacity: 0.4 }]}
           >
             <Ionicons name="call" size={18} color={C.green} />
+          </Pressable>
+          <Pressable
+            testID={`whatsapp-${loan.id}`}
+            onPress={() => whatsappReminder(item)}
+            disabled={!loan.phone}
+            style={[styles.iconBtn, !loan.phone && { opacity: 0.4 }]}
+          >
+            <Ionicons name="logo-whatsapp" size={18} color={C.sage} />
           </Pressable>
           <Pressable
             testID={`share-reminder-${loan.id}`}

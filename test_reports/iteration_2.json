@@ -1,0 +1,42 @@
+{
+  "summary": "SVS Finance v1.1 (auth + charts + WhatsApp + backup) fully verified. Backend: 22/22 pytest cases PASSED in /app/backend/tests/backend_test_v11.py — auth flows (setup-state, setup-owner rejects when owner exists, login svs/1234, 401 on wrong pw, /me with & without bearer), user CRUD (owner creates/deletes collector, owner cannot delete owner, collector 403 on POST /auth/users), full RBAC matrix (collector GET loans/installments 200, POST/PUT/DELETE loans 403, POST payments 200, DELETE payment 403, GET dashboard/charts/report/backup 403), charts endpoint returns months=6 + monthly_collections + overdue_trend + mode_split{Cash,NEFT,GPay}, backup export has no _id and import is idempotent under replace:true then replace:false, loan math unchanged (50000/2%/12 → 5166.67), PIN endpoints /api/pin* return 404/405. Frontend (mobile viewport 390x844, EXPO_PUBLIC_BACKEND_URL): app boots to /login (owner seeded), wrong pw shows 'Invalid username or password', svs/1234 routes to /(tabs), KPI cards render exactly ₹1,27,000 / ₹98,747 / ₹66,153, 'Show trends' reveals all 3 charts (Monthly collections bar, Overdue trend bar, Payment mode donut with Cash/NEFT/GPay legend + amounts), Contact tab renders call/whatsapp/share-reminder buttons per borrower, Owner Settings shows Sign out + Manage collectors + Export backup + Import backup + About/version card, Manage collectors screen creates TEST_e2e2 user with new-user-username/new-user-password/create-user testIDs and 'You' label on owner row (per code), Sign out returns to login. Collector 'ravi'/'ravi123' correctly hides Reports tab, new-entry-fab (display:none), charts toggle, Manage/Export/Import in Settings, and Edit/Delete on borrower detail; record-payment-fab visible and modal opens with borrower picker + Cash/NEFT/GPay modes + Regular/Penalty/Pre-close types. No deprecated expo packages (expo-av / expo-barcode-scanner / expo-background-fetch) found.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Web preview (all screens)", "issues": ["Custom fonts (Inter-*, TiroTamil-*) still fail to decode on Expo web preview → 'OTS parsing error: invalid sfntVersion'. Same web-only issue as iteration 1. Native builds unaffected."]}
+    ],
+    "react_native_issues": [
+      {"component": "Third-party lib (likely reanimated/gesture-handler) after login", "issue": "Console warning: 'props.pointerEvents is deprecated. Use style.pointerEvents.' Same as iteration 1, non-blocking, appears to come from a bundled dep. Reference: seen after clicking login-submit."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test_v11.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "(None functional) All 4 new features work end-to-end. Main agent may proceed.",
+    "(Optional cleanup) 'TEST_e2e2' collector was created by the UI e2e test and not deleted. Owner can remove it from Manage collectors screen or leave it — will not affect subsequent runs since idempotent (login by 'ravi' independently)."
+  ],
+  "critical_code_review_comments": [
+    "server.py: bcrypt + jwt (HS256, 30-day exp) implementation matches playbook; JWT_SECRET pulled from env (no default) — good, fails fast.",
+    "server.py: /auth/setup-owner correctly refuses when owner exists (400), password >=4 chars validated.",
+    "server.py: RBAC via Depends(require_owner) applied to POST/PUT/DELETE /loans, DELETE /payments, /dashboard, /dashboard/charts, /report, /backup/*, /auth/users — matches role matrix in test_credentials.md.",
+    "server.py: /backup/export excludes _id at projection AND at output (belt-and-braces). /backup/import upsert by 'id' → idempotent under replace:false.",
+    "Frontend: new-entry-fab hidden via style={display:'none'} when !isOwner (rendered but not visible). Charts toggle & Reports tab conditionally unmounted. All interactive elements have testID coverage.",
+    "Sign out redirects to '/' (root layout) which re-checks auth-state and routes to /login — works but could route directly to /login for clearer UX.",
+    "No hardcoded URLs; frontend uses process.env.EXPO_PUBLIC_BACKEND_URL, backend uses env MONGO_URL/DB_NAME/JWT_SECRET."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test_v11.py (new)",
+    "/app/backend/tests/backend_test.py (removed — replaced by v11 suite covering the new auth surface; PIN endpoints no longer exist)",
+    "/app/test_reports/pytest/pytest_results.xml",
+    "/app/test_reports/iteration_2.json"
+  ],
+  "success_rate": {"backend": "100% (22/22)", "frontend": "100% of tested flows (owner + collector)"},
+  "seed_data_creation": "backend_test_v11.py creates TEST_c1 collector then deletes it in-run; ensures 'ravi' collector exists (creates if missing). UI e2e run created 'TEST_e2e2' collector via Manage collectors screen and did NOT delete it — can be removed by owner if desired.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Owner: svs/1234. Collector: ravi/ravi123 (auto-created by conftest / test fixture if missing). JWT bearer, 30-day exp (JWT_EXP_MINUTES=43200). Frontend uses EXPO_PUBLIC_BACKEND_URL and stores token via @/src/utils/storage.secureSet('svs_access_token'). PIN endpoints have been removed. When re-testing frontend, note: page.query_selector returns hidden (display:none) elements → use page.is_visible() for FAB/collector hidden checks. Web-preview font decode + pointerEvents warnings are pre-existing and non-blocking."
+}

@@ -1,8 +1,12 @@
 import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { C, F } from "@/src/theme";
+import { useAuth } from "@/src/auth-ctx";
 
 export default function TabsLayout() {
+  const { role } = useAuth();
+  const isOwner = role === "owner";
+
   return (
     <Tabs
       screenOptions={{
@@ -38,6 +42,7 @@ export default function TabsLayout() {
         name="reports"
         options={{
           title: "Reports",
+          href: isOwner ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="stats-chart-outline" color={color} size={size} />,
         }}
       />

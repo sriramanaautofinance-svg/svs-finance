@@ -13,10 +13,12 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "@/src/api";
-import { C, F, S, inr, formatDate } from "@/src/theme";
+import { useAuth } from "@/src/auth-ctx";
+import { C, F, S, inr } from "@/src/theme";
 import Emblem from "@/src/components/Emblem";
 import TornEdge from "@/src/components/TornEdge";
 import StatusStamp from "@/src/components/StatusStamp";
+import { BarChart, Donut } from "@/src/components/Charts";
 
 type Loan = any;
 type Dash = { total_lent: number; collected: number; outstanding: number; overdue: number; counts: any };
@@ -30,8 +32,12 @@ const FILTERS = [
 
 export default function Ledger() {
   const router = useRouter();
+  const { role } = useAuth();
+  const isOwner = role === "owner";
   const [loans, setLoans] = useState<Loan[]>([]);
   const [dash, setDash] = useState<Dash | null>(null);
+  const [charts, setCharts] = useState<any>(null);
+  const [showCharts, setShowCharts] = useState(false);
   const [filter, setFilter] = useState("all");
   const [q, setQ] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -39,16 +45,20 @@ export default function Ledger() {
 
   const load = useCallback(async () => {
     try {
-      const [ls, d] = await Promise.all([api.listLoans(filter, q), api.dashboard()]);
+      const listP = api.listLoans(filter, q);
+      const dashP = isOwner ? api.dashboard() : Promise.resolve(null);
+      const chartsP = isOwner ? api.charts().catch(() => null) : Promise.resolve(null);
+      const [ls, d, ch] = await Promise.all([listP, dashP, chartsP]);
       setLoans(ls);
       setDash(d);
+      setCharts(ch);
     } catch (e) {
       // ignore
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [filter, q]);
+  }, [filter, q, isOwner]);
 
   useFocusEffect(
     useCallback(() => {
@@ -116,11 +126,50 @@ export default function Ledger() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.statsRow}
         >
-          <StatCard label="Total lent" value={inr(dash?.total_lent ?? 0)} sub={`${dash?.counts?.total ?? 0} accounts`} />
-          <StatCard label="Collected" value={inr(dash?.collected ?? 0)} sub={`${dash?.counts?.paid ?? 0} fully paid`} accent={C.sage} />
-          <StatCard label="Outstanding" value={inr(dash?.outstanding ?? 0)} sub={`${dash?.counts?.due ?? 0} due`} accent={C.brass} />
-          <StatCard label="Overdue" value={inr(dash?.overdue ?? 0)} sub={`${dash?.counts?.overdue ?? 0} overdue`} accent={C.rose} />
+          <StatCard label="Total lent" value={isOwner ? inr(dash?.total_lent ?? 0) : "—"} sub={`${dash?.counts?.total ?? loans.length} accounts`} />
+          {isOwner && <StatCard label="Collected" value={inr(dash?.collected ?? 0)} sub={`${dash?.counts?.paid ?? 0} fully paid`} accent={C.sage} />}
+          {isOwner && <StatCard label="Outstanding" value={inr(dash?.outstanding ?? 0)} sub={`${dash?.counts?.due ?? 0} due`} accent={C.brass} />}
+          {isOwner && <StatCard label="Overdue" value={inr(dash?.overdue ?? 0)} sub={`${dash?.counts?.overdue ?? 0} overdue`} accent={C.rose} />}
         </ScrollView>
+
+        {isOwner && charts && (
+          <Pressable
+            testID="toggle-charts"
+            onPress={() => setShowCharts((v) => !v)}
+            style={styles.chartsToggle}
+          >
+            <Ionicons name={showCharts ? "chevron-up" : "stats-chart-outline"} size={14} color={C.green} />
+            <Text style={styles.chartsToggleText}>{showCharts ? "Hide charts" : "Show trends"}</Text>
+          </Pressable>
+        )}
+
+        {isOwner && showCharts && charts && (
+          <View style={styles.chartsBlock}>
+            <Text style={styles.chartTitle}>Monthly collections</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <BarChart data={charts.monthly_collections} labels={charts.months.map((m: string) => m.slice(5) + "/" + m.slice(2, 4))} color={C.sage} />
+            </ScrollView>
+            <Text style={[styles.chartTitle, { marginTop: S.md }]}>Overdue trend</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <BarChart data={charts.overdue_trend} labels={charts.months.map((m: string) => m.slice(5) + "/" + m.slice(2, 4))} color={C.rose} />
+            </ScrollView>
+            <Text style={[styles.chartTitle, { marginTop: S.md }]}>Payment mode</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 20 }}>
+              <Donut
+                segments={[
+                  { value: charts.mode_split.Cash || 0, color: C.brass, label: "Cash" },
+                  { value: charts.mode_split.NEFT || 0, color: C.green, label: "NEFT" },
+                  { value: charts.mode_split.GPay || 0, color: C.sage, label: "GPay" },
+                ]}
+              />
+              <View style={{ gap: 8 }}>
+                <Legend color={C.brass} label="Cash" value={inr(charts.mode_split.Cash || 0)} />
+                <Legend color={C.green} label="NEFT" value={inr(charts.mode_split.NEFT || 0)} />
+                <Legend color={C.sage} label="GPay" value={inr(charts.mode_split.GPay || 0)} />
+              </View>
+            </View>
+          </View>
+        )}
       </View>
       <TornEdge />
 
@@ -181,7 +230,7 @@ export default function Ledger() {
       <Pressable
         testID="new-entry-fab"
         onPress={() => router.push("/add-loan")}
-        style={({ pressed }) => [styles.fab, pressed && { opacity: 0.9 }]}
+        style={({ pressed }) => [styles.fab, pressed && { opacity: 0.9 }, !isOwner && { display: "none" }]}
       >
         <Ionicons name="add" size={22} color={C.paper} />
         <Text style={styles.fabText}>New entry</Text>
@@ -190,7 +239,7 @@ export default function Ledger() {
       <Pressable
         testID="record-payment-fab"
         onPress={() => router.push("/record-payment")}
-        style={({ pressed }) => [styles.fabSecondary, pressed && { opacity: 0.9 }]}
+        style={({ pressed }) => [styles.fabSecondary, pressed && { opacity: 0.9 }, isOwner ? {} : { right: S.lg, left: undefined }]}
       >
         <Ionicons name="cash-outline" size={20} color={C.green} />
       </Pressable>
@@ -204,6 +253,16 @@ function StatCard({ label, value, sub, accent }: { label: string; value: string;
       <Text style={sc.label}>{label}</Text>
       <Text style={[sc.value, accent && { color: accent }]}>{value}</Text>
       <Text style={sc.sub}>{sub}</Text>
+    </View>
+  );
+}
+
+function Legend({ color, label, value }: { color: string; label: string; value: string }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <View style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: color }} />
+      <Text style={{ fontFamily: F.medium, fontSize: 12, color: C.ink, minWidth: 48 }}>{label}</Text>
+      <Text style={{ fontFamily: F.semibold, fontSize: 12, color: C.ink, fontVariant: ["tabular-nums"] }}>{value}</Text>
     </View>
   );
 }
@@ -231,6 +290,17 @@ const styles = StyleSheet.create({
   brand: { fontFamily: F.display, fontSize: 22, color: C.green },
   tagline: { fontFamily: F.regular, fontSize: 11, color: C.muted, marginTop: 1 },
   statsRow: { paddingTop: S.md, paddingRight: S.lg },
+  chartsToggle: {
+    flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start",
+    marginTop: S.sm, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999,
+    borderWidth: 1, borderColor: C.line, backgroundColor: C.paper,
+  },
+  chartsToggleText: { fontFamily: F.medium, fontSize: 11, color: C.green },
+  chartsBlock: {
+    marginTop: S.md, padding: S.md, backgroundColor: C.paper,
+    borderWidth: 1, borderColor: C.line, borderRadius: 4,
+  },
+  chartTitle: { fontFamily: F.semibold, fontSize: 11, color: C.muted, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 },
   controls: { backgroundColor: C.paper, paddingBottom: S.sm },
   chipsRow: { paddingHorizontal: S.lg, paddingTop: S.md, gap: 8 },
   chip: {
